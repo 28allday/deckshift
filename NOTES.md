@@ -2,6 +2,35 @@
 
 Working notes for future development sessions. User-facing docs live in README.md.
 
+## 2026-11-28 — #17 (TomZandt): python-evdev vs mise Python
+
+- Bug confirmed: deckshift.sh lines 2450 (session-start import check), 2749 (monitor
+  shebang `/usr/bin/env python3`) and 3468 (`--verify`) use the first `python3` on PATH.
+  pacman's python-evdev only exists for /usr/bin/python3. Not Omarchy's default, but
+  Omarchy's menu Install → Development → Python runs `mise use --global python@latest`,
+  which puts mise's Python first (also in the Hyprland session PATH). Keybind monitor
+  is then skipped without any message.
+- Replied 11-28: yes to the reporter's PR offer; asked them to also pin line 1500
+  (stdlib only, pin for consistency) and hardware-test Gaming Mode + Super+Shift+R on
+  their mise setup. Existing installs must re-run ./deckshift.sh (generated files).
+- ⏭️ Review their PR → v0.2.4.
+
+## 2026-11-07 — #14 answered (rotation on external screens), PR #9 closed
+
+- #14 (msantana-01): Gaming Mode upside down on an HDMI monitor mounted 180° (Hyprland
+  `transform = 2`). Confirmed in gamescope 3.16.31 AND master 309eee74f9 (10-31):
+  `--force-orientation` only for eDP/LVDS/DSI (`UpdateEffectiveOrientation`,
+  DRMBackend.cpp). But for external screens gamescope DOES honour the connector's DRM
+  "panel orientation" property, and the kernel attaches that property to ANY connector
+  from `video=<conn>:panel_orientation=upside_down` (`drm_connector_get_cmdline_mode` →
+  `drm_connector_set_panel_orientation`). Omarchy: `KERNEL_CMDLINE[default]+=` in
+  /etc/default/limine, `sudo limine-update`. Posted as a workaround to try — NOT
+  hardware-tested. Unknowns: fbcon on that screen rotates too; Hyprland may also honour
+  the property (then drop its transform). If the reporter confirms → README note. A
+  DeckShift setting can't fix it (feature + gamescope limit).
+- PR #9 (eGPU initramfs) CLOSED with a reopen note (no reply since 09-27 changes request).
+- Still waiting: #4 + PR #8 reporters (retest with v0.2.3 asked 10-31).
+
 ## 2026-10-31 — v0.2.3 tagged (includes everything planned for v0.2.2)
 
 Hardware tested on NVIDIA: install over an older build, Gaming Mode round trip,
