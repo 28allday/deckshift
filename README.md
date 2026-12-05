@@ -4,7 +4,7 @@
 
 Lineage: forked from Super-Shift-S-Omarchy-Deck-Mode, briefly renamed Omarchy Deck, then renamed DeckShift.
 
-> **Target:** [Omarchy](https://omarchy.com) — Arch + Hyprland + SDDM. DeckShift depends on Omarchy-specific helpers (`omarchy-pkg-add`, `omarchy-install-gaming-steam`, etc.) and is not intended to be cross-distro. Omarchy 4 (Quickshell / Lua config) is the primary target; pre-4 installs are still handled via the legacy `.conf` fallbacks.
+> **Target:** [Omarchy](https://omarchy.com) — Arch + Hyprland + greetd (Omarchy 4.6+) or SDDM (earlier). DeckShift depends on Omarchy-specific helpers (`omarchy-pkg-add`, `omarchy-install-gaming-steam`, etc.) and is not intended to be cross-distro. Omarchy 4 (Quickshell / Lua config) is the primary target; pre-4 installs are still handled via the legacy `.conf` fallbacks.
 
 [![DeckShift demo](https://img.youtube.com/vi/nj4pLh3spCs/maxresdefault.jpg)](https://youtu.be/nj4pLh3spCs)
 
@@ -51,7 +51,7 @@ Arch removed `lib32-openal`, `lib32-sdl2-compat` and `lib32-libvdpau` from the m
 The gum-based `deckshift-settings` TUI is gone, replaced by **`nosignal.deckshift`**, a native omarchy-shell (Quickshell) plugin: a bar icon plus a panel that both configures Gaming Mode and launches it.
 
 - **Everything the TUI did, in the panel** — monitor, resolution, refresh rate, GPU mode and hide-monitor, each a themed dropdown that only offers modes the selected monitor actually reports. Edits stay **buffered** until you press **Save**, and the same over-spec warnings the TUI raised are shown inline.
-- **Launch Gaming Mode from the panel.** A confirm step guards it — entering Gaming Mode restarts SDDM and closes your desktop session, so it should never be one stray click away. If you have unsaved changes the confirm says so explicitly, because Gaming Mode would start with the *last saved* values, not what's on screen. `Super+Shift+S` still works exactly as before.
+- **Launch Gaming Mode from the panel.** A confirm step guards it — entering Gaming Mode restarts the display manager and closes your desktop session, so it should never be one stray click away. If you have unsaved changes the confirm says so explicitly, because Gaming Mode would start with the *last saved* values, not what's on screen. `Super+Shift+S` still works exactly as before.
 - **Live capability data.** Picking a monitor re-derives the resolution and refresh lists from that monitor's mode list on the spot. A connector saved earlier but not currently plugged in is labelled `not connected` rather than silently offering nothing.
 - **Fixed: saved settings never reached the running session.** Both the TUI and the panel write `~/.config/environment.d/gamescope-session-plus.conf`, then nudge systemd so the change applies without a re-login. The TUI called `systemctl --user import-environment KEY`, which copies a variable *from the calling process's environment* — i.e. the value read at login, the one just replaced. It propagated nothing. The panel calls `set-environment KEY=VALUE` instead, which actually pushes the new value.
 - Keys not managed by DeckShift (`ADAPTIVE_SYNC`, `HDR_ENABLED`, anything hand-added) are preserved across saves, as before.
@@ -95,11 +95,11 @@ This installer transforms your desktop into a dual-mode system:
 - **Desktop Mode** — your normal Hyprland session.
 - **Gaming Mode** — full-screen Steam Big Picture running inside Gamescope (the same compositor used by the Steam Deck), with automatic performance tuning, controller support, and external drive mounting.
 
-Switching between modes is seamless — SDDM handles session transitions, and your network, audio, and peripherals carry over automatically.
+Switching between modes is seamless — the display manager (greetd on Omarchy 4.6+, SDDM before) handles session transitions, and your network, audio, and peripherals carry over automatically.
 
 ## Requirements
 
-- **OS**: [Omarchy](https://omarchy.com) (Arch Linux + Hyprland + SDDM)
+- **OS**: [Omarchy](https://omarchy.com) (Arch Linux + Hyprland + greetd on 4.6+, SDDM before)
 - **GPU**: AMD (discrete or APU), NVIDIA (discrete), or Intel (Arc / Iris Xe), or any hybrid combo of the above
   - Intel Arc (Alchemist, Battlemage): well-supported
   - Tiger Lake / Alder Lake Iris Xe: playable for indies / older AAA
@@ -107,7 +107,7 @@ Switching between modes is seamless — SDDM handles session transitions, and yo
   - Hybrid laptops (NVIDIA + iGPU, AMD dGPU + iGPU): use the corresponding `[hybrid-*]` GPU mode in the control panel
 - **AUR Helper**: yay or paru (for ChimeraOS session packages)
 
-> **Note**: This script targets Omarchy and its stack (Hyprland, SDDM, iwd, UWSM, PipeWire). It works on other Arch + Hyprland setups with light tweaks, but isn't tested there.
+> **Note**: This script targets Omarchy and its stack (Hyprland, greetd or SDDM, iwd, UWSM, PipeWire). It works on other Arch + Hyprland setups with light tweaks, but isn't tested there.
 
 ## Quick Start
 
@@ -159,13 +159,13 @@ If Gaming Mode (or anything else) leaves you on a black screen, here's the order
 2. **Wait 10 seconds.** Sometimes the display is just renegotiating EDID after a session swap; give it a beat.
 3. **Switch to a TTY**: press `Ctrl + Alt + F2` (try `F3` / `F4` if F2 is blank). You'll get a text login prompt.
 4. Log in as your user, then run one of:
-   - **Cleanest** — log the graphical session out cleanly and bounce back to SDDM:
+   - **Cleanest** — log the graphical session out cleanly and bounce back to the login screen:
      ```
      loginctl terminate-user $USER
      ```
    - **Heavier** — restart the whole display manager:
      ```
-     sudo systemctl restart sddm
+     sudo systemctl restart display-manager
      ```
 5. **From SSH** (from another machine on the network) the same commands work — handy if the box is wedged but its network is alive.
 6. **Last resort:** hold the power button. Safe in this situation; you didn't cause the freeze, gamescope did.
@@ -217,9 +217,9 @@ Package installs use Omarchy's `omarchy-pkg-add` (idempotent, double-checks pacm
 | Path | Purpose |
 |---|---|
 | `/usr/local/bin/switch-to-gaming` | Hyprland → Gaming Mode |
-| `/usr/local/bin/switch-to-desktop` | Gaming Mode → Hyprland (synchronous power-state restore + atomic SDDM restart) |
+| `/usr/local/bin/switch-to-desktop` | Gaming Mode → Hyprland (synchronous power-state restore + display manager restart) |
 | `/usr/local/bin/gamescope-session-nm-wrapper` | Main session wrapper (performance mode, NM, drive mounting, saves pre-Gaming-Mode state) |
-| `/usr/local/bin/gaming-session-switch` | Helper that toggles SDDM autologin between Hyprland and Gamescope |
+| `/usr/local/bin/gaming-session-switch` | Helper that points the display manager's autologin at Hyprland or Gamescope (greetd and SDDM) and restarts it |
 | `/usr/local/bin/gaming-keybind-monitor` | Python evdev daemon catching `Super+Shift+R` inside Gamescope |
 | `/usr/lib/os-session-select` | Handler for Steam's "Exit to Desktop" button |
 | `/usr/local/lib/gamescope-nvidia/gamescope` | NVIDIA wrapper that adds `--force-composition` |
@@ -240,8 +240,10 @@ Package installs use Omarchy's `omarchy-pkg-add` (idempotent, double-checks pacm
 #### Session & Display Manager
 | Path | Purpose |
 |---|---|
-| `/usr/share/wayland-sessions/gamescope-session-steam-nm.desktop` | SDDM session entry for Gaming Mode |
-| `/etc/sddm.conf.d/zz-gaming-session.conf` | SDDM autologin session switching config |
+| `/usr/share/wayland-sessions/gamescope-session-steam-nm.desktop` | Gaming Mode session entry (read by SDDM) |
+| `/usr/local/bin/deckshift-gaming-session` | Gaming Mode autologin command (greetd) |
+| `/etc/greetd/config.toml` | greetd only: `[initial_session]` command swapped in place by `gaming-session-switch` (desktop command saved in `/var/lib/deckshift/`) |
+| `/etc/sddm.conf.d/zz-gaming-session.conf` | SDDM only: autologin session switching config |
 
 #### Permissions & Security
 | Path | Purpose |
@@ -288,8 +290,8 @@ Desktop Mode (Hyprland)
     ├─ Super+Shift+S pressed
     │   └─ switch-to-gaming runs:
     │       ├─ Masks suspend targets (prevents sleep during switch)
-    │       ├─ Updates SDDM config to gaming session
-    │       └─ Restarts SDDM → boots into Gaming Mode
+    │       ├─ Points the display manager's autologin at Gaming Mode
+    │       └─ Restarts the display manager → boots into Gaming Mode
     │
 Gaming Mode (Gamescope + Steam Big Picture)
     │
@@ -307,9 +309,10 @@ Gaming Mode (Gamescope + Steam Big Picture)
     │       ├─ Unmasks suspend targets
     │       ├─ Restores Bluetooth
     │       ├─ Shuts down Steam gracefully
-    │       ├─ Kills gamescope
-    │       ├─ Updates SDDM config to Hyprland session
-    │       └─ Atomic systemctl restart sddm → boots into Desktop Mode
+    │       ├─ Points the display manager's autologin back at Hyprland
+    │       └─ Restarts the display manager (greetd: from its own unit, which
+    │          stops gamescope first; SDDM: kills gamescope, then restarts)
+    │          → boots into Desktop Mode
     │
     └─ On session cleanup (trap handler — backup path):
         ├─ Kills steam-library-mount and keybind-monitor
@@ -545,8 +548,8 @@ Run the uninstaller from the cloned repo:
 It removes every file DeckShift creates, strips its Hyprland keybinds and
 autostart lines (Lua and legacy `.conf`), unwires the control-panel plugin from
 `shell.json`, drops `cap_sys_nice` from the gamescope binary, offers to restore
-the patched `gamescope-session-plus`, and puts SDDM back on your desktop session
-before deleting its config. Every file it edits is backed up alongside the
+the patched `gamescope-session-plus`, and puts the display manager (greetd or SDDM) back on your
+desktop session before deleting its config. Every file it edits is backed up alongside the
 original with a `.pre-uninstall.bak` suffix.
 
 Two things are opt-in, because they're commonly wanted independently of
@@ -573,11 +576,14 @@ sudo pkill -f steam-library-mount
 # Remove scripts
 sudo rm -f /usr/local/bin/{switch-to-gaming,switch-to-desktop,gamescope-session-nm-wrapper,\
 gaming-session-switch,gaming-keybind-monitor,gamescope-nm-start,gamescope-nm-stop,\
-steam-library-mount,deckshift-portal-recovery}
+steam-library-mount,deckshift-portal-recovery,deckshift-gaming-session}
 sudo rm -f /usr/lib/os-session-select
 sudo rm -rf /usr/local/lib/gamescope-nvidia
 
-# Remove SDDM session entry
+# Put greetd back on the desktop session (Omarchy 4.6+) before removing the helper
+sudo /usr/local/bin/gaming-session-switch desktop
+
+# Remove the Gaming Mode session entry
 sudo rm -f /usr/share/wayland-sessions/gamescope-session-steam-nm.desktop
 sudo rm -f /usr/share/wayland-sessions/gamescope-session-steam.desktop
 sudo rm -f /usr/share/wayland-sessions/gamescope-session.desktop
@@ -593,6 +599,7 @@ sudo rm -f /usr/share/libalpm/hooks/deckshift-gamescope-cap.hook
 
 # Remove configs
 sudo rm -f /etc/sddm.conf.d/zz-gaming-session.conf
+sudo rm -rf /var/lib/deckshift
 sudo rm -f /etc/environment.d/99-shader-cache.conf
 sudo rm -f /etc/environment.d/90-nvidia-gamescope.conf
 sudo rm -f /etc/pipewire/pipewire.conf.d/10-gaming-latency.conf

@@ -65,7 +65,7 @@ Item {
   property bool saving: false
 
   // Opt-in session logs. The flag and files live under XDG state so they
-  // survive the SDDM restart that kills this panel. Capture is written the
+  // survive the display manager restart that kills this panel. Capture is written the
   // moment the toggle flips — Save-buffering would miss Super+Shift+S.
   property bool captureEnabled: false
   property int sessionCount: 0
@@ -723,8 +723,8 @@ Item {
     Qt.callLater(function() { keyCatcher.forceActiveFocus() })
   }
 
-  // switch-to-gaming masks sleep targets, flips the SDDM session and restarts
-  // SDDM — this whole Hyprland session, shell included, dies within a second
+  // switch-to-gaming masks sleep targets, flips the autologin session and restarts
+  // the display manager — this whole Hyprland session, shell included, dies within a second
   // of the call. An attached Process would be torn down mid-flight, so the
   // launch has to outlive us: execDetached, same reasoning as the plugin
   // manager's panelish toggles.
@@ -1084,7 +1084,7 @@ Item {
         }
       }
 
-      // Launching restarts SDDM and takes the desktop session with it, so it
+      // Launching restarts the display manager and takes the desktop session with it, so it
       // always goes through a confirm — and says so plainly when the settings
       // on screen aren't the ones Gaming Mode would actually use.
       ConfirmDialog {

@@ -3,7 +3,7 @@
 # DeckShift - Steam Deck Mode for Linux + Hyprland
 #
 # Forked from Super-Shift-S-Omarchy-Deck-Mode (v12.27) → renamed Omarchy Deck →
-# renamed DeckShift. Targets Omarchy (Arch + Hyprland + SDDM). Extended with:
+# renamed DeckShift. Targets Omarchy (Arch + Hyprland + greetd or SDDM). Extended with:
 #   - NVIDIA GSP-aware driver branch selection (legacy 580xx for Pascal/Maxwell)
 #   - omarchy-pkg-add idempotent package installs
 #   - Optional Xbox Bluetooth controller support (xpadneo-dkms)
@@ -23,7 +23,8 @@
 # It handles everything needed for this transformation:
 #   - Installing all Steam/gaming dependencies and GPU drivers
 #   - Configuring NVIDIA DRM modeset (Omarchy modprobe + mkinitcpio)
-#   - Setting up session switching between Hyprland and Gamescope via SDDM
+#   - Setting up session switching between Hyprland and Gamescope via the
+#     display manager (greetd on Omarchy 4.6+, SDDM before)
 #   - Creating keybinds (Super+Shift+S to enter, Super+Shift+R to exit)
 #   - Configuring NetworkManager handoff (iwd <-> NM) for Steam network access
 #   - Setting up performance tuning (CPU governor, GPU power, kernel sysctl)
@@ -1438,10 +1439,11 @@ remove_legacy_settings_tui() {
 # to seamlessly switch between Desktop Mode (Hyprland) and Gaming Mode
 # (Gamescope + Steam Big Picture).
 #
-# The switching mechanism works through SDDM (the display/login manager):
+# The switching mechanism works through the display/login manager (greetd on
+# Omarchy 4.6 and later, SDDM before):
 #   1. User presses Super+Shift+S in Hyprland
-#   2. switch-to-gaming script updates SDDM config to point to Gaming session
-#   3. SDDM restarts and auto-logs into the Gaming Mode session
+#   2. switch-to-gaming points the display manager's autologin at Gaming Mode
+#   3. The display manager restarts and auto-logs into the Gaming Mode session
 #   4. gamescope-session-nm-wrapper starts performance tuning, NetworkManager,
 #      drive mounting, keybind monitor, then launches Gamescope + Steam
 #   5. When done (Super+Shift+R or Steam > Exit to Desktop), the reverse happens
@@ -1452,7 +1454,7 @@ remove_legacy_settings_tui() {
 #   - Keybind monitor (Python daemon using evdev for Super+Shift+R)
 #   - NetworkManager start/stop scripts (iwd <-> NM handoff)
 #   - Steam library auto-mount daemon
-#   - SDDM session entry and config
+#   - Display manager session entry and config (greetd or SDDM)
 #   - Polkit and sudoers rules for passwordless operation
 #   - Hyprland keybind for Super+Shift+S
 #
@@ -2260,7 +2262,7 @@ deckshift_prune_logs() {
 
 # Opt-in file log for the panel. switch-to-gaming creates the dated file and
 # writes its path to `current`; we append. If this session started without
-# that preamble (SDDM autologin still on Gaming Mode), create one here.
+# that preamble (autologin still on Gaming Mode after a reboot), create one here.
 deckshift_begin_session_log() {
     deckshift_capture_on || return 0
     mkdir -p "$DECKSHIFT_STATE" || return 0
@@ -2414,6 +2416,10 @@ cleanup() {
     sudo -n /usr/local/bin/gamescope-nm-stop 2>/dev/null || true
     restore_balanced_mode
     rm -f /tmp/.gaming-session-active
+    # greetd has no Relogin=true: if this session ends without a switch (Steam
+    # quit or crashed), go back to the desktop instead of the login screen.
+    # A no-op after switch-to-desktop or Exit to Desktop, and with SDDM.
+    sudo -n /usr/local/bin/gaming-session-switch return 2>/dev/null || true
     if [[ -n "$DECKSHIFT_LOG" ]]; then
         echo "=== gamescope session end ===" >> "$DECKSHIFT_LOG" 2>/dev/null || true
         sync -f "$DECKSHIFT_LOG" 2>/dev/null || sync
@@ -2511,8 +2517,8 @@ SESSION_DESKTOP
   #
   # When you click Steam > Power > "Exit to Desktop" inside Gaming Mode,
   # Steam calls /usr/lib/os-session-select. On a real Steam Deck this
-  # switches to Desktop Mode. Our version does the same thing — it updates
-  # SDDM to boot back into Hyprland and restarts the display manager.
+  # switches to Desktop Mode. Our version does the same thing — it points the
+  # display manager (greetd or SDDM) back at Hyprland and restarts it.
   info "Creating session-select script..."
   local os_session_select="/usr/lib/os-session-select"
 
@@ -2524,8 +2530,13 @@ sudo -n /usr/local/bin/gaming-session-switch desktop 2>/dev/null || {
 }
 timeout 5 steam -shutdown 2>/dev/null || true
 sleep 1
-nohup sudo -n systemctl restart sddm &>/dev/null &
-disown
+if [[ $(/usr/local/bin/gaming-session-switch dm) == greetd ]]; then
+  # The restart runs in its own unit and stops gamescope itself.
+  sudo -n /usr/local/bin/gaming-session-switch restart
+else
+  nohup sudo -n systemctl restart sddm &>/dev/null &
+  disown
+fi
 exit 0
 OS_SESSION_SELECT
 
@@ -2537,18 +2548,19 @@ OS_SESSION_SELECT
   # This script handles the transition from Desktop to Gaming Mode:
   #   1. Masks suspend targets — prevents the system from sleeping when the
   #      monitor briefly disconnects during the display manager restart
-  #   2. Updates SDDM config to auto-login to the gaming session
+  #   2. Points the display manager's autologin at the gaming session
   #   3. Kills any leftover gamescope processes from a previous session
-  #   4. Switches to VT8 (virtual terminal) to avoid display conflicts; VT8
+  #   4. Restarts the display manager, which auto-logs into Gaming Mode.
+  #      greetd restarts from its own unit; SDDM goes through VT8 first, which
   #      has no getty, so the switch shows black rather than a tty2 login
-  #   5. Restarts SDDM, which auto-logs into Gaming Mode
   info "Creating switch-to-gaming script..."
   local switch_script="/usr/local/bin/switch-to-gaming"
 
   sudo tee "$switch_script" > /dev/null << 'SWITCH_SCRIPT'
 #!/bin/bash
 # Opt-in session log for the nosignal.deckshift panel. The flag lives in the
-# XDG state dir so it survives this Hyprland session dying at the SDDM restart.
+# XDG state dir so it survives this Hyprland session dying at the display
+# manager restart.
 DECKSHIFT_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/nosignal.deckshift"
 DECKSHIFT_CAPTURE="$DECKSHIFT_STATE/capture"
 DECKSHIFT_CURRENT="$DECKSHIFT_STATE/current"
@@ -2615,9 +2627,7 @@ if [[ -f "$ENV_CONF" ]]; then
   fi
 fi
 
-sudo -n chvt 8 2>/dev/null || true
-sleep 0.3
-sudo -n systemctl restart sddm
+sudo -n /usr/local/bin/gaming-session-switch restart
 SWITCH_SCRIPT
 
   sudo chmod +x "$switch_script"
@@ -2630,8 +2640,8 @@ SWITCH_SCRIPT
   #   2. Restores Bluetooth (disabled during gaming to reduce interference)
   #   3. Gracefully shuts down Steam (timeout 5s, then force kill)
   #   4. Kills gamescope with SIGTERM first, then SIGKILL if it won't die
-  #   5. Updates SDDM config back to Hyprland session
-  #   6. Restarts SDDM, which auto-logs into Desktop Mode
+  #   5. Points the display manager back at the Hyprland session
+  #   6. Restarts it, which auto-logs into Desktop Mode
   info "Creating switch-to-desktop script..."
   local switch_desktop_script="/usr/local/bin/switch-to-desktop"
 
@@ -2647,16 +2657,16 @@ rm -f /tmp/.gaming-session-active
 # kick. /tmp survives the session switch; /run/user does not.
 #
 # This MUST be written before anything below touches gamescope. This script
-# runs inside the gamescope session's SDDM scope (sddm-helper -> wrapper ->
+# runs inside the gamescope session's scope (sddm-helper or greetd -> wrapper ->
 # gaming-keybind-monitor -> here), so the `pkill gamescope` further down ends
-# the very session it lives in: the wrapper exits, SDDM closes the session and
+# the very session it lives in: the wrapper exits, the display manager closes the session and
 # systemd tears the scope down, killing this script with it. Written at the end
 # (where it used to live) the touch was never reached, so the recovery helper
 # saw no marker and no-oped on every single return.
 touch /tmp/.deckshift-just-returned 2>/dev/null || true
 
 # SYNCHRONOUS POWER RESTORE — done first because the trap-based restore in
-# gamescope-session-nm-wrapper can be SIGKILL'd by `systemctl restart sddm`
+# gamescope-session-nm-wrapper can be SIGKILL'd by the display manager restart
 # before it completes, leaving CPU governor / power profile stuck at
 # "performance". Reading the saved-state file first guarantees the user's
 # pre-Gaming-Mode values are restored even if the wrapper's trap dies.
@@ -2691,6 +2701,15 @@ sudo -n /usr/bin/systemctl start bluetooth.service 2>/dev/null || true
 timeout 5 steam -shutdown 2>/dev/null || true
 sleep 1
 
+# greetd has no Relogin=true to bring the desktop back once gamescope dies, and
+# killing gamescope ends this script's own session. So the restart is asked for
+# first: it runs in its own unit, stops greetd (and with it this session),
+# waits for gamescope to let go of the GPU and logs into the desktop.
+if [[ $(/usr/local/bin/gaming-session-switch dm) == greetd ]]; then
+  sudo -n /usr/local/bin/gaming-session-switch restart
+  exit 0
+fi
+
 pkill -TERM gamescope 2>/dev/null || true
 pkill -TERM -f gamescope-session 2>/dev/null || true
 
@@ -2706,7 +2725,7 @@ fi
 
 sleep 2
 
-# Fallback return path. On a stock DeckShift install these two lines are
+# Fallback return path (SDDM). On a stock DeckShift install these lines are
 # normally never reached: killing gamescope above ends this script's own SDDM
 # session scope, and SDDM's `Relogin=true` (written by the installer into
 # /etc/sddm.conf.d/zz-gaming-session.conf) logs straight back into the session
@@ -2718,13 +2737,12 @@ sleep 2
 # not background/disown the restart to "make it survive": on a Relogin=true
 # system it would then fire a second time and kill the Hyprland session that
 # just came up.
-sudo -n chvt 8 2>/dev/null || true
-sleep 0.5
 # Atomic restart — stop+start (with stop and start as separate sudo calls)
 # was unreliable: stop/start aren't NOPASSWD-allowed individually (only
 # `restart` is), and the disowned `start` could be killed by session teardown
 # before SDDM actually came back up, leaving the user on a black screen.
-sudo -n systemctl restart sddm
+# gaming-session-switch restart does VT8 and the restart for SDDM.
+sudo -n /usr/local/bin/gaming-session-switch restart
 exit 0
 SWITCH_DESKTOP
 
@@ -2980,59 +2998,315 @@ HYPR_PORTAL
     warn "Add manually to autostart.lua: o.launch_on_start(\"/usr/local/bin/deckshift-portal-recovery\")"
   fi
 
-  # SDDM Session Switching Config
+  # Display Manager Session Switching
   #
-  # SDDM supports auto-login — it can automatically log in a user to a
-  # specific session without showing the login screen. This config file
-  # controls WHICH session SDDM auto-logs into.
+  # Gaming Mode is a separate login session, so switching means telling the
+  # display manager which session to auto-login into next and restarting it.
+  # Omarchy 4.6 replaced SDDM with greetd; older installs still run SDDM. The
+  # gaming-session-switch helper below handles both, picking whichever one is
+  # display-manager.service at the time it runs.
   #
-  # The switching mechanism works by editing this file:
-  #   - "Session=hyprland-uwsm" → boots into Desktop Mode
-  #   - "Session=gamescope-session-steam-nm" → boots into Gaming Mode
+  # SDDM: /etc/sddm.conf.d/zz-gaming-session.conf holds an [Autologin] block
+  # whose Session= the helper flips between hyprland-uwsm and
+  # gamescope-session-steam-nm. Relogin=true brings the session back after the
+  # restart. The "zz-" prefix makes it load last and override other autologin
+  # settings.
   #
-  # The gaming-session-switch helper script toggles this value, then SDDM
-  # is restarted to pick up the change. The "zz-" prefix ensures this
-  # config loads LAST and overrides any other SDDM autologin settings.
-  info "Creating SDDM session switching config..."
+  # greetd: greetd has no session selection. Its [initial_session] (autologin)
+  # runs one command, once per boot (tracked by /run/greetd.run). The helper
+  # swaps that command between the desktop session Omarchy wrote and
+  # /usr/local/bin/deckshift-gaming-session, deletes the runfile and restarts
+  # greetd from a transient systemd unit, so the restart survives the session
+  # it ends. Without autologin configured, a temporary [initial_session] is
+  # added for Gaming Mode and removed again on the way back to the desktop.
+  local display_manager
+  display_manager=$(systemctl show -p Id --value display-manager.service 2>/dev/null)
   local sddm_gaming_conf="/etc/sddm.conf.d/zz-gaming-session.conf"
 
-  local autologin_user="$current_user"
-  if [[ -f /etc/sddm.conf.d/autologin.conf ]]; then
-    autologin_user=$(sed -n 's/^User=//p' /etc/sddm.conf.d/autologin.conf 2>/dev/null | head -1)
-    [[ -z "$autologin_user" ]] && autologin_user="$current_user"
-  fi
+  case "$display_manager" in
+    greetd.service)
+      info "Display manager: greetd"
+      sudo install -d -m 755 /var/lib/deckshift
+      if [[ -f "$sddm_gaming_conf" ]]; then
+        # Left over from an SDDM-era install. SDDM is no longer the display
+        # manager, so this file does nothing but mislead.
+        sudo rm -f "$sddm_gaming_conf"
+        info "Removed $sddm_gaming_conf (SDDM is no longer the display manager)"
+      fi
+      ;;
+    sddm.service)
+      info "Display manager: SDDM"
+      info "Creating SDDM session switching config..."
 
-  sudo tee "$sddm_gaming_conf" > /dev/null << SDDM_GAMING
+      local autologin_user="$current_user"
+      if [[ -f /etc/sddm.conf.d/autologin.conf ]]; then
+        autologin_user=$(sed -n 's/^User=//p' /etc/sddm.conf.d/autologin.conf 2>/dev/null | head -1)
+        [[ -z "$autologin_user" ]] && autologin_user="$current_user"
+      fi
+
+      sudo tee "$sddm_gaming_conf" > /dev/null << SDDM_GAMING
 [Autologin]
 User=${autologin_user}
 Session=hyprland-uwsm
 Relogin=true
 SDDM_GAMING
 
-  info "Created $sddm_gaming_conf"
+      info "Created $sddm_gaming_conf"
+      ;;
+    *)
+      warn "No supported display manager found (display-manager.service is '${display_manager:-none}')"
+      warn "Gaming Mode switching needs greetd or SDDM; the scripts are installed but switching will fail"
+      ;;
+  esac
+
+  # greetd's autologin command while Gaming Mode is selected. It plays the
+  # part of gamescope-session-steam-nm.desktop, which only SDDM reads.
+  local greetd_gaming_session="/usr/local/bin/deckshift-gaming-session"
+  sudo tee "$greetd_gaming_session" > /dev/null << 'GREETD_GAMING_SESSION'
+#!/bin/bash
+# greetd's [initial_session] command while DeckShift's Gaming Mode is selected.
+# It stands in for gamescope-session-steam-nm.desktop, which only SDDM reads:
+# the session identity SDDM took from that file is set here. greetd runs this
+# on the login console, so its output goes to the journal instead.
+export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-wayland}"
+export XDG_CURRENT_DESKTOP=gamescope
+export XDG_SESSION_DESKTOP=gamescope
+exec systemd-cat --identifier=deckshift-session /usr/local/bin/gamescope-session-nm-wrapper
+GREETD_GAMING_SESSION
+  sudo chmod 755 "$greetd_gaming_session"
+  info "Created $greetd_gaming_session"
 
   info "Creating session switching helper script..."
   local session_helper="/usr/local/bin/gaming-session-switch"
 
   sudo tee "$session_helper" > /dev/null << 'SESSION_HELPER'
 #!/bin/bash
-CONF="/etc/sddm.conf.d/zz-gaming-session.conf"
-if [[ ! -f "$CONF" ]]; then
-  echo "Error: Config file not found: $CONF" >&2
-  exit 1
-fi
+# DeckShift session switching. Everything but `dm` runs as root, through the
+# NOPASSWD rule in /etc/sudoers.d/gaming-session-switch.
+#
+#   gaming-session-switch gaming    log into Gaming Mode on the next login
+#   gaming-session-switch desktop   log into the desktop on the next login
+#   gaming-session-switch restart   restart the display manager into that session
+#   gaming-session-switch return    back to the desktop when a Gaming Mode
+#                                   session ended without switching (greetd)
+#   gaming-session-switch dm        print the display manager: greetd, sddm, none
+#
+# Works with greetd (Omarchy 4.6 and later) and SDDM (earlier Omarchy), going by
+# whichever unit display-manager.service points at.
 
-case "$1" in
+set -uo pipefail
+
+SDDM_CONF=/etc/sddm.conf.d/zz-gaming-session.conf
+GREETD_CONF=/etc/greetd/config.toml
+GREETD_RUNFILE=/run/greetd.run
+STATE_DIR=/var/lib/deckshift
+DESKTOP_CMD_FILE=$STATE_DIR/greetd-desktop-command
+GAMING_CMD=/usr/local/bin/deckshift-gaming-session
+OMARCHY_DESKTOP_CMD=/usr/share/omarchy/default/splash/login-session
+TEMP_MARK="# deckshift: temporary autologin for Gaming Mode"
+HANDOFF_UNIT=deckshift-session-handoff
+
+die() { echo "gaming-session-switch: $*" >&2; exit 1; }
+
+display_manager() {
+  case $(systemctl show -p Id --value display-manager.service 2>/dev/null) in
+    greetd.service) echo greetd ;;
+    sddm.service) echo sddm ;;
+    *) echo none ;;
+  esac
+}
+
+# ------------------------------------------------------------------- greetd
+
+# A key of one section of config.toml, unquoted. greetd's config is written by
+# omarchy-system-login (or by hand) as plain `key = "value"` lines.
+greetd_get() { # greetd_get <section> <key>
+  awk -v sec="[$1]" -v key="$2" '
+    /^[[:space:]]*\[/ { in_sec = ($0 ~ "^[[:space:]]*\\" sec "[[:space:]]*$"); next }
+    in_sec && $0 ~ "^[[:space:]]*" key "[[:space:]]*=" {
+      sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, "")
+      gsub(/^"|"$/, ""); print; exit
+    }' "$GREETD_CONF"
+}
+
+greetd_has_initial() {
+  grep -Eq '^[[:space:]]*\[initial_session\][[:space:]]*$' "$GREETD_CONF"
+}
+
+# Write config.toml in one rename, so greetd never reads half a file.
+greetd_write() { # stdin: the new config
+  local tmp
+  tmp=$(mktemp "$GREETD_CONF.deckshift.XXXXXX") || die "cannot write next to $GREETD_CONF"
+  cat >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$GREETD_CONF"
+}
+
+greetd_set_initial_command() { # greetd_set_initial_command <command>
+  local cmd=$1
+  awk -v cmd="$cmd" '
+    /^[[:space:]]*\[/ { in_sec = ($0 ~ /^[[:space:]]*\[initial_session\][[:space:]]*$/) }
+    in_sec && /^[[:space:]]*command[[:space:]]*=/ { print "command = \"" cmd "\""; next }
+    { print }' "$GREETD_CONF" | greetd_write
+}
+
+greetd_gaming() {
+  [[ -f $GREETD_CONF ]] || die "$GREETD_CONF not found"
+  if greetd_has_initial; then
+    local current
+    current=$(greetd_get initial_session command)
+    [[ $current == "$GAMING_CMD" ]] && return 0
+    # Remember the desktop session autologin ran, to put it back later.
+    install -d -m 755 "$STATE_DIR"
+    printf '%s\n' "$current" >"$DESKTOP_CMD_FILE"
+    greetd_set_initial_command "$GAMING_CMD"
+  else
+    # No autologin configured: add one just for Gaming Mode, as SDDM's
+    # [Autologin] block did, and take it out again in greetd_desktop.
+    local user=${SUDO_USER:-}
+    [[ -n $user && $user != root ]] || die "no user to log into Gaming Mode (run through sudo)"
+    { cat "$GREETD_CONF"
+      printf '\n%s\n[initial_session]\ncommand = "%s"\nuser = "%s"\n' "$TEMP_MARK" "$GAMING_CMD" "$user"
+    } | greetd_write
+  fi
+}
+
+greetd_desktop() {
+  [[ -f $GREETD_CONF ]] || return 0
+  if grep -Fxq "$TEMP_MARK" "$GREETD_CONF"; then
+    # Drop the marker and the [initial_session] block it introduced.
+    awk -v mark="$TEMP_MARK" '
+      $0 == mark { skip = 1; next }
+      skip && /^[[:space:]]*\[/ && !/^[[:space:]]*\[initial_session\]/ { skip = 0 }
+      !skip { print }' "$GREETD_CONF" | cat -s | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | greetd_write
+    return 0
+  fi
+  greetd_has_initial || return 0
+  [[ $(greetd_get initial_session command) == "$GAMING_CMD" ]] || return 0
+  local desktop=""
+  [[ -s $DESKTOP_CMD_FILE ]] && desktop=$(<"$DESKTOP_CMD_FILE")
+  if [[ -z $desktop || $desktop == "$GAMING_CMD" ]]; then
+    desktop=$OMARCHY_DESKTOP_CMD
+  fi
+  greetd_set_initial_command "$desktop"
+}
+
+greetd_is_gaming() {
+  [[ -f $GREETD_CONF ]] && greetd_has_initial &&
+    [[ $(greetd_get initial_session command) == "$GAMING_CMD" ]]
+}
+
+# Hand the seat to the session now selected. Runs inside its own transient
+# unit (see greetd_restart): stopping greetd ends the session that asked for
+# the switch, and everything in that session's scope goes with it.
+greetd_handoff() {
+  # Whose compositor to wait for: the user on seat0 (the session being left),
+  # read before greetd stops and takes the session with it. A temporary
+  # Gaming Mode autologin is already gone from the config by now.
+  local user
+  user=$(loginctl list-sessions --no-legend 2>/dev/null | awk '$4 == "seat0" && $3 != "greeter" { print $3; exit }')
+  [[ -n $user ]] || user=$(greetd_get initial_session user)
+
+  systemctl stop greetd.service
+
+  # The session's compositor can outlive greetd for a moment. Gamescope and
+  # Hyprland both hold the GPU, so the next one cannot start until they let go.
+  if [[ -n $user ]]; then
+    local _
+    for _ in {1..10}; do
+      pgrep -u "$user" -x 'gamescope|gamescope-wl|Hyprland' >/dev/null || break
+      sleep 0.5
+    done
+    pkill -TERM -u "$user" -x 'gamescope|gamescope-wl|Hyprland' 2>/dev/null
+    for _ in {1..6}; do
+      pgrep -u "$user" -x 'gamescope|gamescope-wl|Hyprland' >/dev/null || break
+      sleep 0.5
+    done
+    pkill -KILL -u "$user" -x 'gamescope|gamescope-wl|Hyprland' 2>/dev/null
+  fi
+
+  # greetd runs [initial_session] only when the runfile is missing.
+  rm -f "$GREETD_RUNFILE"
+  systemctl reset-failed greetd.service 2>/dev/null
+  systemctl start greetd.service
+}
+
+greetd_restart() {
+  # One handoff at a time: a second request while one runs would stop the
+  # session the first one just started.
+  if systemctl is-active --quiet "$HANDOFF_UNIT.service"; then
+    return 0
+  fi
+  systemctl reset-failed "$HANDOFF_UNIT.service" 2>/dev/null
+  systemd-run --unit="$HANDOFF_UNIT" --collect --quiet --no-block \
+    --description="DeckShift: switch the greetd session" \
+    /usr/local/bin/gaming-session-switch __handoff
+}
+
+# --------------------------------------------------------------------- SDDM
+
+sddm_set() { # sddm_set <session>
+  [[ -f $SDDM_CONF ]] || die "config file not found: $SDDM_CONF"
+  sed -i "s/^Session=.*/Session=$1/" "$SDDM_CONF"
+}
+
+sddm_restart() {
+  # VT8 has no getty, so the switch shows black rather than a tty2 login.
+  chvt 8 2>/dev/null || true
+  sleep 0.3
+  systemctl restart sddm.service
+}
+
+# --------------------------------------------------------------------- main
+
+dm=$(display_manager)
+
+case "${1:-}" in
+  dm)
+    echo "$dm"
+    ;;
   gaming)
-    sed -i 's/^Session=.*/Session=gamescope-session-steam-nm/' "$CONF"
+    case $dm in
+      greetd) greetd_gaming ;;
+      sddm) sddm_set gamescope-session-steam-nm ;;
+      *) die "no supported display manager (greetd or SDDM)" ;;
+    esac
     echo "Session set to: gaming mode"
     ;;
   desktop)
-    sed -i 's/^Session=.*/Session=hyprland-uwsm/' "$CONF"
+    case $dm in
+      greetd) greetd_desktop ;;
+      sddm) sddm_set hyprland-uwsm ;;
+      *) die "no supported display manager (greetd or SDDM)" ;;
+    esac
     echo "Session set to: desktop mode"
     ;;
+  restart)
+    case $dm in
+      greetd) greetd_restart ;;
+      sddm) sddm_restart ;;
+      *) die "no supported display manager (greetd or SDDM)" ;;
+    esac
+    ;;
+  return)
+    # greetd has no Relogin=true: a Gaming Mode session that ends on its own
+    # (Steam quit or crashed) would leave the login screen. Not while the
+    # machine shuts down, so a reboot from Gaming Mode boots back into it, as
+    # it does with SDDM.
+    [[ $dm == greetd ]] || exit 0
+    greetd_is_gaming || exit 0
+    case $(systemctl is-system-running 2>/dev/null) in
+      stopping) exit 0 ;;
+    esac
+    greetd_desktop
+    greetd_restart
+    ;;
+  __handoff)
+    [[ $dm == greetd ]] || exit 0
+    greetd_handoff
+    ;;
   *)
-    echo "Usage: $0 {gaming|desktop}" >&2
+    echo "Usage: $0 {gaming|desktop|restart|return|dm}" >&2
     exit 1
     ;;
 esac
@@ -3262,9 +3536,9 @@ verify_installation() {
     ["/usr/bin/steamos-update"]="755:Steam compatibility (from AUR package)"
     ["/usr/bin/jupiter-biosupdate"]="755:Steam compatibility (from AUR package)"
     ["/usr/bin/steamos-select-branch"]="755:Steam compatibility (from AUR package)"
-    ["/usr/share/wayland-sessions/gamescope-session-steam-nm.desktop"]="644:SDDM session entry"
+    ["/usr/share/wayland-sessions/gamescope-session-steam-nm.desktop"]="644:Gaming Mode session entry (read by SDDM)"
+    ["/usr/local/bin/deckshift-gaming-session"]="755:Gaming Mode autologin command (greetd)"
     ["/usr/share/gamescope-session-plus/gamescope-session-plus"]="755:ChimeraOS session launcher (from AUR)"
-    ["/etc/sddm.conf.d/zz-gaming-session.conf"]="644:SDDM session switching config"
     ["/etc/polkit-1/rules.d/50-gamescope-networkmanager.rules"]="644:Polkit NM rules"
     ["/etc/polkit-1/rules.d/50-udisks-gaming.rules"]="644:Polkit udisks2 rules (external drive mount)"
     ["/etc/sudoers.d/gaming-session-switch"]="440:Sudoers rules"
@@ -3277,6 +3551,11 @@ verify_installation() {
     ["/etc/environment.d/99-shader-cache.conf"]="644:Shader cache config"
     ["/usr/share/libalpm/hooks/deckshift-gamescope-cap.hook"]="644:Pacman hook re-applies cap_sys_nice on gamescope upgrade (optional)"
   )
+  # SDDM switches sessions through its own config file; greetd's is edited in
+  # place by gaming-session-switch, so there is no extra file to check.
+  if [[ $(systemctl show -p Id --value display-manager.service 2>/dev/null) == sddm.service ]]; then
+    expected_files["/etc/sddm.conf.d/zz-gaming-session.conf"]="644:SDDM session switching config"
+  fi
   echo "  FILE STATUS:"
   echo "  ------------"
   echo ""
