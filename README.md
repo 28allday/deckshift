@@ -1,6 +1,6 @@
 # DeckShift
 
-**Version 0.2.3** — Steam Deck-style gaming mode for [Omarchy](https://omarchy.com). Press `Super+Shift+S` to enter Gaming Mode (Steam Big Picture in Gamescope), `Super+Shift+R` to return to your desktop — or drive the whole thing from the control panel in your bar (`Super+Shift+Alt+D`).
+**Version 0.2.4** — Steam Deck-style gaming mode for [Omarchy](https://omarchy.com). Press `Super+Shift+S` to enter Gaming Mode (Steam Big Picture in Gamescope), `Super+Shift+R` to return to your desktop — or drive the whole thing from the control panel in your bar (`Super+Shift+Alt+D`).
 
 Lineage: forked from Super-Shift-S-Omarchy-Deck-Mode, briefly renamed Omarchy Deck, then renamed DeckShift.
 
@@ -9,6 +9,23 @@ Lineage: forked from Super-Shift-S-Omarchy-Deck-Mode, briefly renamed Omarchy De
 [![DeckShift demo](https://img.youtube.com/vi/nj4pLh3spCs/maxresdefault.jpg)](https://youtu.be/nj4pLh3spCs)
 
 ## What's New
+
+### v0.2.4 — Gaming Mode works again on Omarchy 4.6
+
+**On Omarchy 4.6, update DeckShift.** Omarchy 4.6 replaced the SDDM login screen with greetd, and Gaming Mode switching stopped working: `Super+Shift+S` and the panel's **Launch Gaming Mode** did nothing useful. DeckShift now works with greetd as well as SDDM. Updating isn't automatic, so run:
+
+```bash
+cd deckshift
+git pull
+./deckshift.sh
+```
+
+The installer finds which login screen you have and sets switching up for it. Everything switches the same way as before: `Super+Shift+S` or the panel into Gaming Mode, `Super+Shift+R` or Steam > Exit to Desktop back out, each straight into the other session with no login screen. Thanks to Filip Špaldoň, who wrote the greetd support.
+
+Also in this release:
+
+- **On greetd, if Steam quits or crashes, you're taken back to your desktop** instead of the login screen.
+- **The computer can sleep again after leaving Gaming Mode through Steam.** Gaming Mode stops the computer sleeping while it switches sessions. Only `Super+Shift+R` used to undo that, so leaving with Steam > Exit to Desktop, or Steam quitting, kept the computer awake until the next restart. This was the case with SDDM too.
 
 ### v0.2.3 — Security fix: please re-run the installer
 
@@ -643,6 +660,7 @@ yay -Rns gamescope-session-git gamescope-session-steam-git
 
 ## Changelog
 
+- **v0.2.4** — Gaming Mode switching works with greetd, Omarchy 4.6's login screen, as well as SDDM; re-run `./deckshift.sh` after updating. On greetd, a Gaming Mode session that ends without a switch (Steam quit or crashed) returns to the desktop. Leaving Gaming Mode through Steam > Exit to Desktop, or Steam quitting, no longer keeps the computer from sleeping until a restart. Thanks to Filip Špaldoň.
 - **v0.2.3** — Security fix: stricter sudoers rules for the Gaming Mode performance controls; re-running `./deckshift.sh` replaces the older rules. The installer no longer stops at the system update on Omarchy, whose pacman hook blocks a direct `pacman -Syu`. Session switches no longer flash a `tty2` login prompt. The control panel key moves from `Super+Alt+G` to `Super+Shift+Alt+D`, because the old key also moved windows out of groups; re-running moves an existing bind. Thanks to lo3w3n.
 - **v0.2.2** — Screen sharing after a Gaming Mode round-trip actually fixed: `switch-to-desktop` writes the recovery marker before the teardown that used to kill it, and `deckshift-portal-recovery` restarts the portal frontend Steam poisons inside gamescope (no more pipewire bounce, and it self-triggers on the broken state). Exiting Gaming Mode no longer clobbers the CPU governor/power profile with a guess. New `./uninstall.sh` with `--dry-run`. Opt-in Gaming Mode session logs from the control panel (dated files under `~/.local/state/omarchy/nosignal.deckshift/`, 10 newest kept). NVIDIA DRM modeset is detected via Omarchy's modprobe/sysfs (not only `/proc/cmdline`) and enabled with the same `nvidia.conf` drop-ins + initramfs rebuild, any bootloader. `--verify` reads `/etc/group` for `video`/`input`/`wheel` so group checks pass without logging out.
 - **v0.2.1** — Fix fresh installs failing with "target not found": dropped `lib32-openal`, `lib32-sdl2-compat` and `lib32-libvdpau` (removed from Arch multilib); installer now skips repo-dropped packages instead of aborting.

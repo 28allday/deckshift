@@ -40,7 +40,7 @@ set -Euo pipefail
 # -u: Treat unset variables as errors (catches typos in variable names)
 # -o pipefail: A pipeline fails if ANY command in it fails, not just the last one
 
-DECKSHIFT_VERSION="0.2.3"
+DECKSHIFT_VERSION="0.2.4"
 
 # Plugin id for the omarchy-shell control panel. Must match the "id" in
 # plugins/<id>/manifest.json — the shell keys everything (shell.json entries,
@@ -2415,6 +2415,13 @@ cleanup() {
     pkill -f gaming-keybind-monitor 2>/dev/null || true
     sudo -n /usr/local/bin/gamescope-nm-stop 2>/dev/null || true
     restore_balanced_mode
+    # switch-to-gaming masks the sleep targets for the hand-over. Only
+    # switch-to-desktop (Super+Shift+R) used to unmask them, so leaving through
+    # Steam > Exit to Desktop, or Steam quitting or crashing, kept the computer
+    # from sleeping until the next reboot. Same three commands as there.
+    sudo -n systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target 2>/dev/null || true
+    sudo -n systemctl unmask --runtime sleep.target suspend.target hibernate.target hybrid-sleep.target 2>/dev/null || true
+    sudo -n systemctl daemon-reload 2>/dev/null || true
     rm -f /tmp/.gaming-session-active
     # greetd has no Relogin=true: if this session ends without a switch (Steam
     # quit or crashed), go back to the desktop instead of the login screen.
@@ -3303,6 +3310,11 @@ case "${1:-}" in
     ;;
   __handoff)
     [[ $dm == greetd ]] || exit 0
+    # Only from the transient unit greetd_restart starts, never straight
+    # through the sudo rule: a process can't move itself into that unit's
+    # cgroup.
+    grep -q "/$HANDOFF_UNIT\.service\$" /proc/self/cgroup ||
+      die "__handoff runs only from $HANDOFF_UNIT.service"
     greetd_handoff
     ;;
   *)

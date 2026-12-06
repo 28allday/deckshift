@@ -2,6 +2,24 @@
 
 Working notes for future development sessions. User-facing docs live in README.md.
 
+## 2026-12-06 — v0.2.4: greetd (PR #20), sleep unmask, review nits
+
+- PR #20 (filip-spaldon, greetd support for Omarchy 4.6) reviewed + MERGED (807122b,
+  merge commit). Hardware-tested on Omarchy 4.6.0 (greetd, RTX 5060 Ti): panel/S+S in,
+  S+R back, Steam Exit to Desktop back; config.toml byte-identical after each trip.
+  Config editing also tested on copies (autologin, no-autologin, initial_session mid-file).
+- Pre-existing bug found in that test: only switch-to-desktop unmasked the sleep
+  targets, so Exit to Desktop (os-session-select), Steam quitting and the new greetd
+  `return` path left them masked (runtime) until reboot. Fix: the wrapper's cleanup()
+  runs the same unmask / unmask --runtime / daemon-reload (all already in sudoers).
+- Review nits done here: uninstall.sh greetd fallback now suggests
+  `omarchy-system-login $USER --autologin` (not `--reset`, which drops the user);
+  `gaming-session-switch __handoff` refuses unless /proc/self/cgroup shows
+  deckshift-session-handoff.service (so it can't be run straight through sudo).
+- --verify run without a terminal reports root-only files as MISSING (sudo test -f
+  can't prompt); it is right when run in a terminal.
+- #17 (mise Python vs python-evdev) still waits on the reporter's PR → v0.2.5.
+
 ## 2026-11-28 — #17 (TomZandt): python-evdev vs mise Python
 
 - Bug confirmed: deckshift.sh lines 2450 (session-start import check), 2749 (monitor

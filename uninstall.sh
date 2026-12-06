@@ -175,7 +175,7 @@ if [[ "$(path_state "$GREETD_CONF")" != no ]] &&
     run sudo /usr/local/bin/gaming-session-switch desktop >/dev/null \
       && ok "greetd autologin set back to the desktop session"
   else
-    warn "$GREETD_CONF still points at Gaming Mode; run: sudo omarchy-system-login --reset (or fix [initial_session] by hand)"
+    warn "$GREETD_CONF still points at Gaming Mode; run: sudo omarchy-system-login $USER --autologin (or --no-autologin if you did not use autologin)"
   fi
 else
   skip "greetd not on Gaming Mode"
