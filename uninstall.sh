@@ -157,11 +157,29 @@ for p in gaming-keybind-monitor steam-library-mount; do
   fi
 done
 
-# --------------------------------- 2. put SDDM back on the desktop session ---
+# ------------------- 2. put the display manager back on the desktop session ---
 #
 # Done before the config is deleted. If the stored session is still the gaming
 # one and something re-reads it mid-uninstall, the next login would drop into a
 # session whose scripts are about to disappear.
+
+# greetd (Omarchy 4.6+): gaming-session-switch edits /etc/greetd/config.toml in
+# place, so let it undo that (restore the desktop autologin command, or drop
+# the temporary Gaming Mode autologin) before the helper is deleted below.
+GREETD_CONF=/etc/greetd/config.toml
+info "Restoring the greetd session"
+if [[ "$(path_state "$GREETD_CONF")" != no ]] &&
+  sudo -n grep -Eq 'deckshift-gaming-session|^# deckshift:' "$GREETD_CONF" 2>/dev/null; then
+  if [[ -x /usr/local/bin/gaming-session-switch ]] &&
+    [[ $(/usr/local/bin/gaming-session-switch dm) == greetd ]]; then
+    run sudo /usr/local/bin/gaming-session-switch desktop >/dev/null \
+      && ok "greetd autologin set back to the desktop session"
+  else
+    warn "$GREETD_CONF still points at Gaming Mode; run: sudo omarchy-system-login --reset (or fix [initial_session] by hand)"
+  fi
+else
+  skip "greetd not on Gaming Mode"
+fi
 
 SDDM_CONF=/etc/sddm.conf.d/zz-gaming-session.conf
 info "Restoring the SDDM session"
@@ -184,6 +202,7 @@ for f in \
   /usr/local/bin/switch-to-desktop \
   /usr/local/bin/gamescope-session-nm-wrapper \
   /usr/local/bin/gaming-session-switch \
+  /usr/local/bin/deckshift-gaming-session \
   /usr/local/bin/gaming-keybind-monitor \
   /usr/local/bin/gamescope-nm-start \
   /usr/local/bin/gamescope-nm-stop \
@@ -197,7 +216,7 @@ do
   drop "$f"
 done
 
-info "Removing the SDDM session entry"
+info "Removing the Gaming Mode session entry"
 drop /usr/share/wayland-sessions/gamescope-session-steam-nm.desktop "DeckShift's own entry"
 skip "leaving gamescope-session-steam.desktop / gamescope-session.desktop — owned by the AUR packages"
 
@@ -219,6 +238,7 @@ done
 info "Removing system configs"
 for f in \
   "$SDDM_CONF" \
+  /var/lib/deckshift \
   /etc/environment.d/99-shader-cache.conf \
   /etc/environment.d/90-nvidia-gamescope.conf \
   /etc/pipewire/pipewire.conf.d/10-gaming-latency.conf \
