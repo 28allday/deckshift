@@ -1499,7 +1499,7 @@ patch_gamescope_session_plus() {
 
   local tmp
   tmp=$(mktemp)
-  if ! python3 - "$gsp" "$tmp" <<'PY'
+  if ! /usr/bin/python3 - "$gsp" "$tmp" <<'PY'
 import re, sys
 src, dst = sys.argv[1], sys.argv[2]
 with open(src) as f:
@@ -2460,7 +2460,7 @@ echo "gamescope" > /tmp/.gaming-session-active
 
 keybind_ok=true
 
-if ! python3 -c "import evdev" 2>/dev/null; then
+if ! /usr/bin/python3 -c "import evdev" 2>/dev/null; then
     log "WARNING: python-evdev not installed"
     keybind_ok=false
 fi
@@ -2771,7 +2771,7 @@ SWITCH_DESKTOP
   local keybind_monitor="/usr/local/bin/gaming-keybind-monitor"
 
   sudo tee "$keybind_monitor" > /dev/null << 'KEYBIND_MONITOR'
-#!/usr/bin/env python3
+#!/usr/bin/python3
 import sys
 import subprocess
 import time
@@ -3756,7 +3756,7 @@ verify_installation() {
     all_ok=false
   fi
 
-  if python3 -c "import evdev" 2>/dev/null; then
+  if /usr/bin/python3 -c "import evdev" 2>/dev/null; then
     echo "  ✓ python-evdev importable"
   else
     echo "  ✗ python-evdev cannot be imported"
