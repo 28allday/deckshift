@@ -351,7 +351,7 @@ for f in \
 do
   [[ -f $f ]] || { skip "not present: $f"; continue; }
 
-  out=$(DRY_RUN=$DRY_RUN PLUGIN_ID=$PLUGIN_ID python3 - "$f" <<'PY'
+  out=$(DRY_RUN=$DRY_RUN PLUGIN_ID=$PLUGIN_ID /usr/bin/python3 - "$f" <<'PY'
 import os, re, sys
 
 path = sys.argv[1]
