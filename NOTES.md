@@ -2,7 +2,7 @@
 
 Working notes for future development sessions. User-facing docs live in README.md.
 
-## 2026-12-08 — PR #19 merged (system Python pinned), uninstall.sh pinned too
+## 2026-12-08 — v0.2.5: PR #19 merged (system Python pinned), uninstall.sh pinned too
 
 - PR #19 (TomZandt, fixes #17) MERGED as 06e2763: the four `python3` uses in
   deckshift.sh are now `/usr/bin/python3` (gamescope-session-plus patcher, the
@@ -12,9 +12,10 @@ Working notes for future development sessions. User-facing docs live in README.m
   left); the contributor ran the installer and a full Super+Shift+S /
   Super+Shift+R round trip on the mise setup, again on v0.2.4 + Omarchy 4.6.
 - uninstall.sh line 354 pinned the same way (standard library only, so it was
-  working; pinned for consistency). Local commit, NOT pushed yet.
-- Next release (v0.2.5): notes must say existing installs re-run
-  `./deckshift.sh` (two of the changes are in generated files). Not tagged.
+  working; pinned for consistency), commit 91202ec.
+- v0.2.5 released the same day (Gav: "yes"): version in deckshift.sh, the
+  plugin manifest and README; notes say existing installs re-run
+  `./deckshift.sh` (two of the changes are in generated files).
 
 ## 2026-12-06 — v0.2.4: greetd (PR #20), sleep unmask, review nits
 

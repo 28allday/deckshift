@@ -1,6 +1,6 @@
 # DeckShift
 
-**Version 0.2.4** — Steam Deck-style gaming mode for [Omarchy](https://omarchy.com). Press `Super+Shift+S` to enter Gaming Mode (Steam Big Picture in Gamescope), `Super+Shift+R` to return to your desktop — or drive the whole thing from the control panel in your bar (`Super+Shift+Alt+D`).
+**Version 0.2.5** — Steam Deck-style gaming mode for [Omarchy](https://omarchy.com). Press `Super+Shift+S` to enter Gaming Mode (Steam Big Picture in Gamescope), `Super+Shift+R` to return to your desktop — or drive the whole thing from the control panel in your bar (`Super+Shift+Alt+D`).
 
 Lineage: forked from Super-Shift-S-Omarchy-Deck-Mode, briefly renamed Omarchy Deck, then renamed DeckShift.
 
@@ -9,6 +9,18 @@ Lineage: forked from Super-Shift-S-Omarchy-Deck-Mode, briefly renamed Omarchy De
 [![DeckShift demo](https://img.youtube.com/vi/nj4pLh3spCs/maxresdefault.jpg)](https://youtu.be/nj4pLh3spCs)
 
 ## What's New
+
+### v0.2.5 — Super+Shift+R works when mise provides Python
+
+If you installed Python from Omarchy's menu (**Install > Development > Python**), or set one up with mise yourself, DeckShift used that Python instead of the system's. It has no `python-evdev`, so `./deckshift.sh --verify` said `python-evdev cannot be imported` and the `Super+Shift+R` key to leave Gaming Mode could fail to work. DeckShift now always uses the system's Python. Updating isn't automatic, so run:
+
+```bash
+cd deckshift
+git pull
+./deckshift.sh
+```
+
+Thanks to TomZandt, who found the cause and wrote the fix.
 
 ### v0.2.4 — Gaming Mode works again on Omarchy 4.6
 
@@ -660,6 +672,7 @@ yay -Rns gamescope-session-git gamescope-session-steam-git
 
 ## Changelog
 
+- **v0.2.5** — DeckShift always uses the system's Python (`/usr/bin/python3`), so `Super+Shift+R` and `--verify` work when mise puts its own Python first, as Omarchy's Install > Development > Python does; re-run `./deckshift.sh` after updating.
 - **v0.2.4** — Gaming Mode switching works with greetd, Omarchy 4.6's login screen, as well as SDDM; re-run `./deckshift.sh` after updating. On greetd, a Gaming Mode session that ends without a switch (Steam quit or crashed) returns to the desktop. Leaving Gaming Mode through Steam > Exit to Desktop, or Steam quitting, no longer keeps the computer from sleeping until a restart. Thanks to Filip Špaldoň.
 - **v0.2.3** — Security fix: stricter sudoers rules for the Gaming Mode performance controls; re-running `./deckshift.sh` replaces the older rules. The installer no longer stops at the system update on Omarchy, whose pacman hook blocks a direct `pacman -Syu`. Session switches no longer flash a `tty2` login prompt. The control panel key moves from `Super+Alt+G` to `Super+Shift+Alt+D`, because the old key also moved windows out of groups; re-running moves an existing bind. Thanks to lo3w3n.
 - **v0.2.2** — Screen sharing after a Gaming Mode round-trip actually fixed: `switch-to-desktop` writes the recovery marker before the teardown that used to kill it, and `deckshift-portal-recovery` restarts the portal frontend Steam poisons inside gamescope (no more pipewire bounce, and it self-triggers on the broken state). Exiting Gaming Mode no longer clobbers the CPU governor/power profile with a guess. New `./uninstall.sh` with `--dry-run`. Opt-in Gaming Mode session logs from the control panel (dated files under `~/.local/state/omarchy/nosignal.deckshift/`, 10 newest kept). NVIDIA DRM modeset is detected via Omarchy's modprobe/sysfs (not only `/proc/cmdline`) and enabled with the same `nvidia.conf` drop-ins + initramfs rebuild, any bootloader. `--verify` reads `/etc/group` for `video`/`input`/`wheel` so group checks pass without logging out.
